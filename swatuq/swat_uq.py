@@ -13,6 +13,7 @@ from scipy.stats import pearsonr
 from UQPyL.util.metric import r_square
 from UQPyL.problem import ProblemABC as Problem
 
+from _swatuq_output import month_index, monthly_output_lines, output_dates
 from .utility import read_value_swat, copy_origin_to_tmp, write_value_to_file, read_simulation, createFileHandler, set_value_FileHandler
 
 def func_NSE(trueValues, simValues):
@@ -592,26 +593,22 @@ class SWAT_UQ(Problem):
                             date2 = datetime.strptime(matchDate.group(2), "%Y/%m/%d")
                             
                             if printFlag == 0:
-                                years = date1.year - self.modelInfos["beginRecord"].year
-                                if years == 0:
-                                    index = date1.month - self.modelInfos["beginRecord"].month
-                                else:
-                                    index = date1.month  + 12 - self.modelInfos["beginRecord"].month + (years-1)*12
+                                index = month_index(self.modelInfos["beginRecord"], date1.year, date1.month)
                             else:
                                 index = (date1 - self.modelInfos["beginRecord"]).days
                             
                             YEAR = []
                             INDEX = []
                             VALUE = []
-                            current = date1
                             if printFlag == 0:
-                                year_diff = date2.year - date1.year
-                                month_diff = date2.month - date1.month
-                                num = year_diff * 12 + month_diff + 1
+                                num = month_index(date1, date2.year, date2.month) + 1
                             else:
                                 num = (date2 - date1).days + 1
-                            for _ in range(num):
-                                YEAR.append(current.year)
+                            for offset in range(num):
+                                if printFlag == 0:
+                                    YEAR.append(date1.year + (date1.month - 1 + offset) // 12)
+                                else:
+                                    YEAR.append((date1 + timedelta(days=offset)).year)
                                 INDEX.append(index)
                                 VALUE.append(0)
                                 index += 1
@@ -639,11 +636,7 @@ class SWAT_UQ(Problem):
                                 date = datetime(year, month, day)
                                 
                                 if printFlag == 0:
-                                    years = year - self.modelInfos["beginRecord"].year
-                                    if years == 0:
-                                        index = date.month - self.modelInfos["beginRecord"].month
-                                    else:
-                                        index = date.month  + 12 - self.modelInfos["beginRecord"].month + (years-1)*12
+                                    index = month_index(self.modelInfos["beginRecord"], year, month)
                                 else:
                                     index = (date - self.modelInfos["beginRecord"]).days
                                 
@@ -935,12 +928,8 @@ class SWAT_UQ(Problem):
         paras = ["IPRINT", "NBYR", "IYR", "IDAF", "IDAL", "NYSKIP"]
         pos = ["default"] * len(paras)
         dictValues = read_value_swat(self.projectPath, "file.cio", paras, pos, 0)
-        beginDate = datetime(int(dictValues["IYR"][0]), 1, 1) + timedelta(int(dictValues['IDAF'][0]) - 1)
-        endDate = datetime(int(dictValues["IYR"][0]) + int(dictValues['NBYR'][0]) - 1, 1, 1) + timedelta(int(dictValues['IDAL'][0]) - 1)
+        beginDate, endDate, beginRecord, outputSkipYears = output_dates(dictValues)
         simulationDays = (endDate-beginDate).days + 1
-        outputSkipYears = int(dictValues["NYSKIP"][0])
-        outputSkipDays = (datetime(int(dictValues["IYR"][0])+outputSkipYears, 1, 1) + timedelta(int(dictValues['IDAF'][0])-1) - beginDate).days
-        beginRecord = beginDate + timedelta(outputSkipDays)
         
         self.modelInfos["printFlag"] = int(dictValues["IPRINT"][0])
         self.modelInfos["beginDate"] = beginDate
@@ -1106,37 +1095,8 @@ class SWAT_UQ(Problem):
         elif loc == "HRU":
             interval = self.modelInfos["nHRU"]
 
-        lines = []
         if printFlag == 0:
-            beginMonth = self.modelInfos["beginRecord"].month
-            firstPeriod = 12 - beginMonth
-            if start <= firstPeriod:
-                if end <= firstPeriod:
-                    endInYear = end
-                    lines.append([10 + interval*start, 9 + interval * (endInYear + 1)])
-                    return lines
-                else:
-                    endInYear = firstPeriod
-                lines.append([10 + interval*start, 9 + interval * (endInYear + 1)])
-            else:
-                years= start // 12
-                startInYear = start
-                endInYear = years*12 + 11
-                if end <= endInYear:
-                    lines.append([10 + interval * startInYear + interval * years, 9 + interval * (end + 1) + interval * years])
-                    return lines
-                else:
-                    lines.append([10 + interval * startInYear + interval * years, 9 + interval * (endInYear + 1) + interval * years])
-            while True:
-                startInYear = endInYear + 1
-                endInYear = startInYear + 11
-                years = (startInYear - firstPeriod) // 12 + 1
-                if endInYear >= end:
-                    lines.append([10 + interval * startInYear + interval * years, 9 + interval * (end + 1) + interval * years])
-                    break
-                else:
-                    lines.append([10 + interval * (startInYear + years), 9 + interval * (endInYear + 1) + interval * years])
-            return lines 
+            return monthly_output_lines(start, end, self.modelInfos["beginRecord"].month, interval)
         elif printFlag == 1:
             lines = [[10 + interval * start, 9 + interval * (end + 1)]]
             return lines

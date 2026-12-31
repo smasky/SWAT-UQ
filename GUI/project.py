@@ -4,6 +4,7 @@ import numpy as np
 import h5py
 import shutil
 from datetime import datetime
+from _swatuq_output import month_index
 from .worker import (InitWorker, ReadWorker, SaveWorker, InitThread, OptimizeThread, IterEmit, VerboseEmit, NewThread,
                     VerboseWorker, RunWorker, EvaluateThread, SingleEvaluateThread)
 #C++ Module
@@ -218,7 +219,7 @@ class Project:
             return index, nowDate.year(), nowDate.month(), nowDate.day()
         else:
             nowDate=beginDate.addMonths(delta)
-            index=nowDate.month()-baseDate.month()+1
+            index=month_index(beginRecord, nowDate.year(), nowDate.month())
             return index, nowDate.year(), nowDate.month(), 1 
         
     @classmethod 

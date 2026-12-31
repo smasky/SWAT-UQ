@@ -7,10 +7,11 @@ import itertools
 import numpy as np
 import pandas as pd
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime
 from UQPyL.problems import PracticalProblem
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib.resources import path
+from _swatuq_output import month_index, monthly_output_lines, output_dates
 import GUI.data
 
 from PyQt5.QtCore import QThread, QObject, pyqtSignal
@@ -174,7 +175,8 @@ class ReadWorker(QObject):
         patternWeight=re.compile(r'(\d+\.?\d*)')
         patternNum=re.compile(r'(\d+)')
         
-        patternValue=re.compile(r'(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+\.?\d*)')
+        # Older monthly files can contain negative indices after December.
+        patternValue=re.compile(r'(-?\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+\.?\d*)')
         
         i=2
         
@@ -369,12 +371,8 @@ class InitWorker(QObject):
         paras=["IPRINT", "NBYR", "IYR", "IDAF", "IDAL", "NYSKIP"]
         pos=["default"]*len(paras)
         dict_values=read_value_swat(work_path, "file.cio", paras, pos, 0)
-        begin_date=datetime(int(dict_values["IYR"][0]), 1, 1)+timedelta(int(dict_values['IDAF'][0])-1)
-        end_date=datetime(int(dict_values["IYR"][0])+int(dict_values['NBYR'][0])-1, 1, 1)+timedelta(int(dict_values['IDAL'][0])-1)
+        begin_date, end_date, begin_record, output_skip_years = output_dates(dict_values)
         simulation_days=(end_date-begin_date).days+1
-        output_skip_years=int(dict_values["NYSKIP"][0])
-        output_skip_days=(datetime(int(dict_values["IYR"][0])+output_skip_years, 1, 1)+timedelta(int(dict_values['IDAF'][0])-1)-begin_date).days
-        begin_record=begin_date+timedelta(output_skip_days)
         
         modelInfos["printFlag"]=int(dict_values["IPRINT"][0])
         modelInfos["beginDate"]=begin_date
@@ -448,8 +446,13 @@ class InitWorker(QObject):
                 timeList=[]
                 for s in ser:
                     observeData=s['observeData']
-                    beginIndex=observeData[0][0]
-                    endIndex=observeData[-1][0]
+                    if modelInfos["printFlag"] == 0:
+                        # Older GUI files can have month indices that restart in January.
+                        beginIndex = month_index(modelInfos["beginRecord"], *observeData[0][1:3])
+                        endIndex = month_index(modelInfos["beginRecord"], *observeData[-1][1:3])
+                    else:
+                        beginIndex=observeData[0][0]
+                        endIndex=observeData[-1][0]
                     lines=self._generate_data_lines(beginIndex, endIndex, modelInfos)
                     readLines+=lines
                     dataList.append(np.array(observeData)[:, 4])
@@ -467,37 +470,8 @@ class InitWorker(QObject):
         printFlag=modelInfos["printFlag"]
         nRch=modelInfos["nRch"]
 
-        lines=[]
         if printFlag==0:
-            begin_month=modelInfos["beginRecord"].month
-            first_period=12-begin_month
-            if start<=first_period:
-                if end<=first_period:
-                    end_in_year=end
-                    lines.append([10+nRch*start, 9+nRch*(end_in_year+1)])
-                    return lines
-                else:
-                    end_in_year=first_period
-                lines.append([10+nRch*start, 9+nRch*(end_in_year+1)])
-            else:
-                years=start//12
-                start_in_year=start
-                end_in_year=years*12+11
-                if end<end_in_year:
-                    lines.append([10+nRch*start_in_year+nRch*years, 9+nRch*(end+1)+nRch*years])
-                    return lines
-                else:
-                    lines.append([10+nRch*start_in_year, 9+nRch*(end_in_year+1)+nRch*years])
-            while True:
-                start_in_year=end_in_year+1
-                end_in_year=start_in_year+11
-                years=(start_in_year-first_period)//12+1
-                if end_in_year>=end:
-                    lines.append([10+nRch*start_in_year+nRch*years, 9+nRch*(end+1)+nRch*years])
-                    break
-                else:
-                    lines.append([10+nRch*start_in_year, 9+nRch*(end_in_year+1)+nRch*years])
-            return lines 
+            return monthly_output_lines(start, end, modelInfos["beginRecord"].month, nRch)
         elif printFlag==1:
             lines=[[10+nRch*start, 9+nRch*(end+1)]]
             return lines

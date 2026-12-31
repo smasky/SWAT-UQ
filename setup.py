@@ -19,6 +19,7 @@ setup(
     description="A extend project of UQPyL, which provides develop and GUI versions.",
     ext_modules=pybind11_extensions,
     packages=find_packages(),
+    py_modules=["_swatuq_output"],
     package_data={
         'swatuq': ['swat_parameters.json'],
     },
